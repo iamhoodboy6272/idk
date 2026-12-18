@@ -172,11 +172,11 @@ async function req(jar, method, pathname, body) {
 }
 
 before(async () => {
-  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => mockServer.listen(0, '0.0.0.0', resolve));
   process.env.DISCORD_API_BASE = `http://127.0.0.1:${mockServer.address().port}`;
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dv-test-'));
   process.env.PORT = '0';
-  process.env.HOST = '127.0.0.1';
+  process.env.HOST = '0.0.0.0';
   process.env.DISABLE_BOT = '1';
   delete process.env.SESSION_SECRET;
 
