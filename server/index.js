@@ -41,7 +41,7 @@ function str(value, max = 300) {
 }
 
 function isSnowflake(value) {
-  return typeof value === 'string' && /^\d{4,25}$/.test(value);
+  return typeof value === 'string' && /^\d{1,25}$/.test(value);
 }
 
 function publicConfig() {
