@@ -632,12 +632,13 @@ app.use((err, req, res, _next) => {
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 
-app.listen(PORT, HOST, () => {
-  console.log(`Verification dashboard listening on http://${HOST}:${PORT}`);
+const server = app.listen(PORT, HOST, () => {
+  console.log(`Verification dashboard listening on http://${HOST}:${server.address().port}`);
   const s = getState();
   if (s.config.autoStart && s.config.botToken && process.env.DISABLE_BOT !== '1') {
     bot.connectBot().catch((err) => console.error('Bot failed to start:', err.message));
   }
 });
 
+export { app, server };
 export default app;
