@@ -65,7 +65,7 @@ function AuthGate({ mode, onDone }) {
             <input type="password" value={confirm} autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} required />
           </Field>
         )}
-        <Button className="btn-block" disabled={busy || password.length < 8}>
+        <Button type="submit" className="btn-block" disabled={busy || password.length < 8}>
           {busy ? 'Please wait…' : mode === 'setup' ? 'Create dashboard' : 'Log in'}
         </Button>
       </form>

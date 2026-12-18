@@ -141,7 +141,7 @@ export default function Settings({ dashboard, refresh, toast }) {
         </Card>
 
         <div className="row">
-          <Button disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</Button>
+          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</Button>
         </div>
       </form>
 

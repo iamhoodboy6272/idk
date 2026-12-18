@@ -159,7 +159,7 @@ export default function Commands({ guilds, refresh, toast }) {
               Discord)
             </label>
             <div className="row">
-              <Button disabled={saving}>{saving ? 'Saving…' : editingId ? 'Save changes' : 'Create command'}</Button>
+              <Button type="submit" disabled={saving}>{saving ? 'Saving…' : editingId ? 'Save changes' : 'Create command'}</Button>
               {editingId && (
                 <Button variant="ghost" onClick={cancelEdit}>
                   Cancel
