@@ -510,8 +510,8 @@ test('discord.js REST base is not version-doubled (gateway login 404 regression)
     const { restOptions } = await import('../server/bot.js');
     const opts = restOptions();
     assert.deepEqual(opts, { api: `http://127.0.0.1:${capture.address().port}/api`, version: '10' });
-    const { Client } = await import('discord.js');
-    const c = new Client({ rest: opts });
+    const { Client, GatewayIntentBits } = await import('discord.js');
+    const c = new Client({ intents: [GatewayIntentBits.Guilds], rest: opts });
     await c.rest.get('/users/@me', { auth: true, headers: { Authorization: 'Bot bot-token-abc' } });
     assert.equal(seen.length, 1);
     assert.equal(seen[0].url, '/api/v10/users/@me', 'login request must hit /api/v10/users/@me, not /api/v10/v10/...');

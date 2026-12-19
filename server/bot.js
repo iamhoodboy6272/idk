@@ -86,6 +86,11 @@ export async function connectBot() {
   try {
     await c.login(token);
   } catch (err) {
+    try {
+      await c.destroy();
+    } catch {
+      /* ignore */
+    }
     status = { state: 'error', user: null, readyAt: null, guildCount: 0, error: err.message };
     client = null;
     throw new Error(`Bot login failed: ${err.message}`);
