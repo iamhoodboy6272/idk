@@ -16,6 +16,7 @@ export default function Settings({ dashboard, refresh, toast }) {
   const [panelMessage, setPanelMessage] = useState(cfg.panelMessage || '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   async function save(e, extra = {}) {
     e?.preventDefault?.();
@@ -44,6 +45,49 @@ export default function Settings({ dashboard, refresh, toast }) {
       await refresh();
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function downloadBackup() {
+    try {
+      setError('');
+      const data = await api('/api/backup');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `discord-dashboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Backup downloaded — keep the file private');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function restoreBackup(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!window.confirm('Restore this backup? It replaces the current settings, verified members and commands.')) return;
+    setRestoring(true);
+    setError('');
+    try {
+      const text = await file.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('That file is not valid JSON.');
+      }
+      const res = await api('/api/restore', { method: 'POST', body: parsed });
+      toast(`Backup restored (${res.verifiedCount} verified, ${res.commandsCount} commands). Reloading…`);
+      setTimeout(() => window.location.reload(), 600);
+    } catch (err) {
+      setError(err.message);
+      setRestoring(false);
     }
   }
 
@@ -144,6 +188,31 @@ export default function Settings({ dashboard, refresh, toast }) {
           <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</Button>
         </div>
       </form>
+
+      <Card
+        title="Backup & restore"
+        subtitle="Save your settings, verified list and commands before redeploying; restore them after a reset."
+      >
+        <Banner type="warn">
+          Free-plan redeploys wipe saved data. Download a backup before updating. Backup files contain your saved credentials —
+          keep them private.
+        </Banner>
+        <div className="row">
+          <Button size="sm" onClick={downloadBackup}>
+            Download backup
+          </Button>
+          <label className="btn btn-ghost btn-sm" style={{ position: 'relative', overflow: 'hidden' }}>
+            {restoring ? 'Restoring…' : 'Restore backup…'}
+            <input
+              type="file"
+              accept=".json,application/json"
+              onChange={restoreBackup}
+              disabled={restoring}
+              style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}
+            />
+          </label>
+        </div>
+      </Card>
 
       {inviteUrl && (
         <Card title="Invite the bot" subtitle="Send this link to add the bot to a server with the permissions it needs.">

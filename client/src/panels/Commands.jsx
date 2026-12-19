@@ -12,6 +12,9 @@ export default function Commands({ guilds, refresh, toast }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiNote, setAiNote] = useState('');
 
   const guildNames = useMemo(() => new Map(guilds.map((g) => [g.id, g.name])), [guilds]);
 
@@ -101,11 +104,81 @@ export default function Commands({ guilds, refresh, toast }) {
     }
   }
 
+  async function generateAI() {
+    const description = aiPrompt.trim();
+    if (description.length < 3) {
+      setError('Describe what you want the command to do first.');
+      return;
+    }
+    setError('');
+    setAiNote('');
+    setAiLoading(true);
+    try {
+      const res = await api('/api/commands/generate', { method: 'POST', body: { description } });
+      const draft = res.draft || {};
+      setEditingId(null);
+      setForm({
+        name: draft.name || '',
+        description: draft.description || '',
+        response: draft.response || '',
+        ephemeral: Boolean(draft.ephemeral),
+        guildId: form.guildId || '',
+        enabled: true,
+      });
+      setAiNote(
+        res.source === 'ai'
+          ? 'AI drafted this command — review the fields below, then click Create command.'
+          : `AI was unavailable (${res.note || 'offline'}), so a basic draft was generated. Review and edit it below.`,
+      );
+      toast(`Draft ready: /${draft.name || 'command'}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
   const placeholder = /[{}]/.test(form.response) ? form.response : form.response;
 
   return (
     <div className="stack">
       {error && <Banner type="err">{error}</Banner>}
+
+      <Card
+        title="AI command builder"
+        subtitle="Describe what you want the command to do in plain English — AI fills in the command form for you."
+      >
+        <Field
+          label="Describe your command"
+          hint="Example: Make a /rules command that only the caller can see and shows our rules: 1. Be respectful. The bot sends a text reply with placeholders like {user} and {server}."
+        >
+          <textarea
+            rows={3}
+            value={aiPrompt}
+            onChange={(e) => setAiPrompt(e.target.value)}
+            placeholder="Create a /welcome command that greets the user and mentions the server name..."
+            maxLength={1500}
+          />
+        </Field>
+        <div className="row">
+          <Button onClick={generateAI} disabled={aiLoading || aiPrompt.trim().length < 3}>
+            {aiLoading ? 'Thinking…' : 'Generate with AI'}
+          </Button>
+          {aiPrompt && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setAiPrompt('');
+                setAiNote('');
+              }}
+              disabled={aiLoading}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+        {aiNote && <p className="muted small">{aiNote}</p>}
+      </Card>
 
       <div className="grid-2">
         <Card title={editingId ? 'Edit command' : 'Create a custom command'} subtitle="Slash commands the bot answers in Discord.">
