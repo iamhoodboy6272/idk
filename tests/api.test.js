@@ -616,6 +616,40 @@ test('AI command builder endpoint drafts commands and backup/restore preserves s
   }
 });
 
+test('reset dashboard can be recovered from backup on the setup screen with the original owner password', async () => {
+  const saved = JSON.parse(JSON.stringify((await req(ownerJar, 'GET', '/api/backup')).data));
+  assert.ok(saved.state.owner && saved.state.owner.passwordHash);
+  const verifiedBefore = saved.state.verified.length;
+
+  const store = await import('../server/store.js');
+  store.replaceState({});
+
+  const anon = new Jar();
+  const session = await req(anon, 'GET', '/api/session');
+  assert.equal(session.data.initialized, false);
+
+  const missingOwner = {
+    format: 'discord-verify-dashboard-backup',
+    state: { ...saved.state, owner: null },
+  };
+  const reject = await req(anon, 'POST', '/api/restore', missingOwner);
+  assert.equal(reject.status, 400);
+
+  const fresh = new Jar();
+  const restore = await req(fresh, 'POST', '/api/restore', saved);
+  assert.equal(restore.status, 200);
+  assert.equal(restore.data.ok, true);
+  assert.equal(restore.data.verifiedCount, verifiedBefore);
+  assert.ok(fresh.cookies.has('dv_session'));
+
+  const dash = await req(fresh, 'GET', '/api/dashboard');
+  assert.equal(dash.status, 200);
+  assert.equal(dash.data.verifiedCount, verifiedBefore);
+
+  const oldPassword = await req(new Jar(), 'POST', '/api/login', { password: 'owner-password-1' });
+  assert.equal(oldPassword.status, 200);
+});
+
 test('logout ends the owner session', async () => {
   const tempJar = new Jar();
   assert.equal((await req(tempJar, 'POST', '/api/login', { password: 'owner-password-1' })).status, 200);

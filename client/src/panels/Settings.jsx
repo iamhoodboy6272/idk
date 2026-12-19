@@ -194,8 +194,9 @@ export default function Settings({ dashboard, refresh, toast }) {
         subtitle="Save your settings, verified list and commands before redeploying; restore them after a reset."
       >
         <Banner type="warn">
-          Free-plan redeploys wipe saved data. Download a backup before updating. Backup files contain your saved credentials —
-          keep them private.
+          Free-plan redeploys wipe saved data. Download a backup before updating. After a reset, choose “Restore from
+          backup…” on the create-password screen to recover your original password, settings, verified members and commands.
+          Backup files contain your saved credentials — keep them private.
         </Banner>
         <div className="row">
           <Button size="sm" onClick={downloadBackup}>
