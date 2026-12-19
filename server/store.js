@@ -65,6 +65,13 @@ export function save() {
   fs.renameSync(tmp, DATA_FILE);
 }
 
+/** Replaces the in-memory state with a restored backup and writes it to disk. */
+export function replaceState(next) {
+  state = merge(blankState(), next || {});
+  save();
+  return state;
+}
+
 /** Generates the session secret, token vault key and panel token on first run. */
 export function ensureSecrets() {
   const s = getState();

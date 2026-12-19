@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { getState, save, ensureSecrets, encryptSecret, decryptSecret } from './store.js';
+import { getState, save, replaceState, ensureSecrets, encryptSecret, decryptSecret } from './store.js';
 import * as auth from './auth.js';
 import * as dc from './discord.js';
 import * as bot from './bot.js';
+import * as ai from './ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, '..', 'dist');
@@ -475,6 +476,21 @@ api.get('/commands', (req, res) => {
   res.json({ commands: s.commands, syncedAt: s.commandsSyncedAt || null });
 });
 
+/* AI command builder: describe a command in plain language, get a draft back. */
+api.post('/commands/generate', async (req, res) => {
+  const description = str(req.body?.description, 1500);
+  if (description.length < 3) {
+    return res.status(400).json({ error: 'Describe what you want the command to do first.' });
+  }
+  try {
+    const existingNames = getState().commands.map((c) => c.name);
+    const result = await ai.generateCommandDraft(description, { existingNames });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 api.post('/commands', (req, res) => {
   const s = getState();
   const { errors, value } = normalizeCommandInput(req.body);
@@ -545,6 +561,49 @@ api.post('/commands/sync', async (req, res) => {
     res.json({ ok: true, report, syncedAt: now });
   } catch (err) {
     res.status(502).json({ error: err.message });
+  }
+});
+
+/* Backup & restore: lets the owner save state before an update/redeploy. */
+api.get('/backup', (req, res) => {
+  const payload = {
+    format: 'discord-verify-dashboard-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    state: getState(),
+  };
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Disposition', `attachment; filename="dashboard-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.json(payload);
+});
+
+api.post('/restore', (req, res) => {
+  const body = req.body || {};
+  if (body.format && body.format !== 'discord-verify-dashboard-backup') {
+    return res.status(400).json({ error: 'This file is not a dashboard backup.' });
+  }
+  const incoming = body.state || body;
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+    return res.status(400).json({ error: 'Invalid backup file.' });
+  }
+  if (!incoming.config || typeof incoming.config !== 'object' || Array.isArray(incoming.config)) {
+    return res.status(400).json({ error: 'Backup file is missing its settings section.' });
+  }
+  if (incoming.verified !== undefined && !Array.isArray(incoming.verified)) {
+    return res.status(400).json({ error: 'Backup verified list is invalid.' });
+  }
+  if (incoming.commands !== undefined && !Array.isArray(incoming.commands)) {
+    return res.status(400).json({ error: 'Backup commands list is invalid.' });
+  }
+  try {
+    const restored = replaceState(incoming);
+    res.json({
+      ok: true,
+      verifiedCount: restored.verified.length,
+      commandsCount: restored.commands.length,
+    });
+  } catch (err) {
+    res.status(500).json({ error: `Could not restore backup: ${err.message}` });
   }
 });
 
