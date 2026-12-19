@@ -560,6 +560,62 @@ test('connectBot() logs in against the correct versioned Discord REST paths (moc
   }
 });
 
+test('AI command builder endpoint drafts commands and backup/restore preserves state', async () => {
+  const prevUrl = process.env.AI_TEXT_URL;
+  const prevTimeout = process.env.AI_TIMEOUT_MS;
+  process.env.AI_TEXT_URL = 'http://127.0.0.1:9';
+  process.env.AI_TIMEOUT_MS = '500';
+  try {
+    const empty = await req(ownerJar, 'POST', '/api/commands/generate', { description: 'x' });
+    assert.equal(empty.status, 400);
+
+    const res = await req(ownerJar, 'POST', '/api/commands/generate', {
+      description: 'Make a /rules command only the caller can see and says: Be kind to everyone',
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.source, 'fallback');
+    assert.match(res.data.draft.name, /^rules/);
+    assert.match(res.data.draft.response, /Be kind to everyone/);
+    assert.equal(res.data.draft.ephemeral, true);
+
+    const unauth = await req(new Jar(), 'POST', '/api/commands/generate', { description: 'make a hello command' });
+    assert.equal(unauth.status, 401);
+
+    const backup = await req(ownerJar, 'GET', '/api/backup');
+    assert.equal(backup.status, 200);
+    assert.equal(backup.data.format, 'discord-verify-dashboard-backup');
+    assert.ok(backup.data.state && backup.data.state.config);
+    const saved = JSON.parse(JSON.stringify(backup.data));
+    const beforeCount = saved.state.verified.length;
+
+    const add = await req(ownerJar, 'POST', '/api/commands', {
+      name: 'tempcmd',
+      description: 'temporary command',
+      response: 'hi {user}',
+      enabled: true,
+    });
+    assert.equal(add.status, 201);
+    assert.ok((await req(ownerJar, 'GET', '/api/commands')).data.commands.some((c) => c.name === 'tempcmd'));
+
+    const restore = await req(ownerJar, 'POST', '/api/restore', saved);
+    assert.equal(restore.status, 200);
+    assert.equal(restore.data.ok, true);
+    assert.equal(restore.data.verifiedCount, beforeCount);
+    assert.ok(!(await req(ownerJar, 'GET', '/api/commands')).data.commands.some((c) => c.name === 'tempcmd'));
+
+    const badRestore = await req(ownerJar, 'POST', '/api/restore', {
+      format: 'discord-verify-dashboard-backup',
+      state: { config: 'nope' },
+    });
+    assert.equal(badRestore.status, 400);
+  } finally {
+    if (prevUrl === undefined) delete process.env.AI_TEXT_URL;
+    else process.env.AI_TEXT_URL = prevUrl;
+    if (prevTimeout === undefined) delete process.env.AI_TIMEOUT_MS;
+    else process.env.AI_TIMEOUT_MS = prevTimeout;
+  }
+});
+
 test('logout ends the owner session', async () => {
   const tempJar = new Jar();
   assert.equal((await req(tempJar, 'POST', '/api/login', { password: 'owner-password-1' })).status, 200);
