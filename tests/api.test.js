@@ -496,6 +496,70 @@ test('bot response placeholders render for slash command replies', async () => {
   assert.equal(renderResponse('No placeholders here', {}), 'No placeholders here');
 });
 
+test('discord.js REST base is not version-doubled (gateway login 404 regression)', async () => {
+  const seen = [];
+  const capture = http.createServer((req, res) => {
+    seen.push({ url: req.url, auth: req.headers.authorization });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ id: 'app-555', username: 'VerifierBot' }));
+  });
+  await new Promise((resolve) => capture.listen(0, '0.0.0.0', resolve));
+  const prev = process.env.DISCORD_API_BASE;
+  process.env.DISCORD_API_BASE = `http://127.0.0.1:${capture.address().port}/api/v10`;
+  try {
+    const { restOptions } = await import('../server/bot.js');
+    const opts = restOptions();
+    assert.deepEqual(opts, { api: `http://127.0.0.1:${capture.address().port}/api`, version: '10' });
+    const { Client } = await import('discord.js');
+    const c = new Client({ rest: opts });
+    await c.rest.get('/users/@me', { auth: true, headers: { Authorization: 'Bot bot-token-abc' } });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, '/api/v10/users/@me', 'login request must hit /api/v10/users/@me, not /api/v10/v10/...');
+    assert.equal(seen[0].auth, 'Bot bot-token-abc');
+    await c.destroy();
+  } finally {
+    process.env.DISCORD_API_BASE = prev;
+    await new Promise((resolve) => capture.close(resolve));
+  }
+});
+
+test('discord.js gateway login reaches Discord through the saved token (mock Discord)', async () => {
+  // Serve the versioned path the gateway login uses, then ensure connectBot() logs in without a 404.
+  const prevBase = process.env.DISCORD_API_BASE;
+  const prevDisabled = process.env.DISABLE_BOT;
+  const routes = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const json = (status, data) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(data));
+    };
+    if (url.pathname === '/api/v10/users/@me' && req.headers.authorization === 'Bot bot-token-abc') {
+      return json(200, { id: 'app-555', username: 'VerifierBot', discriminator: '0001', bot: true });
+    }
+    if (url.pathname === '/api/v10/gateway/bot') {
+      return json(200, { url: 'wss://gateway.test', shards: 1, session_start_limit: { total: 1000, remaining: 999, reset_after: 1000, max_concurrency: 1 } });
+    }
+    return json(404, { message: `no route ${req.method} ${url.pathname}` });
+  });
+  await new Promise((resolve) => routes.listen(0, '0.0.0.0', resolve));
+  process.env.DISCORD_API_BASE = `http://127.0.0.1:${routes.address().port}/api/v10`;
+  process.env.DISABLE_BOT = '1';
+  try {
+    const { connectBot, disconnectBot } = await import('../server/bot.js');
+    const err = await connectBot().then(() => null, (e) => e);
+    // It must fail only because the fake gateway URL cannot be dialed, never with a REST 404.
+    assert.ok(err, 'connectBot should reject against the fake gateway');
+    assert.ok(!/404/.test(err.message), `login must not hit a doubled /v10 path: ${err.message}`);
+    assert.match(err.message, /gateway|websocket|connect|ENOTFOUND|ECONNREFUSED|getaddrinfo/i);
+    await disconnectBot();
+  } finally {
+    process.env.DISCORD_API_BASE = prevBase;
+    if (prevDisabled === undefined) delete process.env.DISABLE_BOT;
+    else process.env.DISABLE_BOT = prevDisabled;
+    await new Promise((resolve) => routes.close(resolve));
+  }
+});
+
 test('logout ends the owner session', async () => {
   const tempJar = new Jar();
   assert.equal((await req(tempJar, 'POST', '/api/login', { password: 'owner-password-1' })).status, 200);

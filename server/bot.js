@@ -16,6 +16,16 @@ export function getBotStatus() {
   return { ...status };
 }
 
+/**
+ * discord.js builds `${api}/v${version}${route}`, so apiBase()'s trailing /vNN must be split out
+ * (passing 'https://discord.com/api/v10' as api produced /api/v10/v10/users/@me -> 404 on login).
+ */
+export function restOptions() {
+  const base = apiBase();
+  const match = base.match(/^(.*)\/v(\d+)$/);
+  return match ? { api: match[1], version: match[2] } : { api: base, version: '10' };
+}
+
 const PLACEHOLDER = /\{(user|username|displayname|server|membercount)\}/g;
 
 /** Fills {user}, {username}, {displayname}, {server}, {membercount} in a command response. */
@@ -65,7 +75,7 @@ export async function connectBot() {
 
   const c = new Client({
     intents: [GatewayIntentBits.Guilds],
-    rest: { api: apiBase() },
+    rest: restOptions(),
   });
 
   c.on(Events.Error, (err) => {
