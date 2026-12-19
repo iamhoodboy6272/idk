@@ -196,6 +196,50 @@ api.get('/verify/info', (req, res) => {
   res.json({ enabled: true, title: s.config.panelTitle, message: s.config.panelMessage });
 });
 
+/* Restore can run before login only while the dashboard has no owner (fresh/reset state). */
+api.post('/restore', (req, res) => {
+  const current = getState();
+  const alreadyInitialized = Boolean(current.owner);
+  if (alreadyInitialized && !auth.isOwner(req)) {
+    return res.status(401).json({ error: 'Owner login required.' });
+  }
+  const body = req.body || {};
+  if (body.format && body.format !== 'discord-verify-dashboard-backup') {
+    return res.status(400).json({ error: 'This file is not a dashboard backup.' });
+  }
+  const incoming = body.state || body;
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+    return res.status(400).json({ error: 'Invalid backup file.' });
+  }
+  if (!incoming.config || typeof incoming.config !== 'object' || Array.isArray(incoming.config)) {
+    return res.status(400).json({ error: 'Backup file is missing its settings section.' });
+  }
+  if (incoming.verified !== undefined && !Array.isArray(incoming.verified)) {
+    return res.status(400).json({ error: 'Backup verified list is invalid.' });
+  }
+  if (incoming.commands !== undefined && !Array.isArray(incoming.commands)) {
+    return res.status(400).json({ error: 'Backup commands list is invalid.' });
+  }
+  if (!alreadyInitialized) {
+    const owner = incoming.owner;
+    if (!owner || typeof owner !== 'object' || !/^scrypt:[0-9a-f]+:[0-9a-f]+$/.test(String(owner.passwordHash || ''))) {
+      return res.status(400).json({ error: 'Backup file is missing a valid owner password. Download a fresh backup from your dashboard.' });
+    }
+  }
+  try {
+    const restored = replaceState(incoming);
+    ensureSecrets();
+    auth.issueSession(req, res);
+    res.json({
+      ok: true,
+      verifiedCount: restored.verified.length,
+      commandsCount: restored.commands.length,
+    });
+  } catch (err) {
+    res.status(500).json({ error: `Could not restore backup: ${err.message}` });
+  }
+});
+
 /* Everything below is owner-only. */
 api.use(auth.requireOwner);
 
@@ -564,7 +608,7 @@ api.post('/commands/sync', async (req, res) => {
   }
 });
 
-/* Backup & restore: lets the owner save state before an update/redeploy. */
+/* Backup: lets the owner save state before an update/redeploy. */
 api.get('/backup', (req, res) => {
   const payload = {
     format: 'discord-verify-dashboard-backup',
@@ -575,36 +619,6 @@ api.get('/backup', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Disposition', `attachment; filename="dashboard-backup-${new Date().toISOString().slice(0, 10)}.json"`);
   res.json(payload);
-});
-
-api.post('/restore', (req, res) => {
-  const body = req.body || {};
-  if (body.format && body.format !== 'discord-verify-dashboard-backup') {
-    return res.status(400).json({ error: 'This file is not a dashboard backup.' });
-  }
-  const incoming = body.state || body;
-  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
-    return res.status(400).json({ error: 'Invalid backup file.' });
-  }
-  if (!incoming.config || typeof incoming.config !== 'object' || Array.isArray(incoming.config)) {
-    return res.status(400).json({ error: 'Backup file is missing its settings section.' });
-  }
-  if (incoming.verified !== undefined && !Array.isArray(incoming.verified)) {
-    return res.status(400).json({ error: 'Backup verified list is invalid.' });
-  }
-  if (incoming.commands !== undefined && !Array.isArray(incoming.commands)) {
-    return res.status(400).json({ error: 'Backup commands list is invalid.' });
-  }
-  try {
-    const restored = replaceState(incoming);
-    res.json({
-      ok: true,
-      verifiedCount: restored.verified.length,
-      commandsCount: restored.commands.length,
-    });
-  } catch (err) {
-    res.status(500).json({ error: `Could not restore backup: ${err.message}` });
-  }
 });
 
 app.use('/api', api);

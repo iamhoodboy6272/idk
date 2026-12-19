@@ -5,6 +5,25 @@ import crypto from 'node:crypto';
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'store.json');
 
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
+  return `scrypt:${salt}:${hash}`;
+}
+
+/** Optional owner credentials supplied via Settings environment variables, used only on first boot. */
+function ownerFromEnv() {
+  const hash = String(process.env.OWNER_PASSWORD_HASH || '').trim();
+  if (/^scrypt:[0-9a-f]{16,}:[0-9a-f]{64,}$/.test(hash)) {
+    return { passwordHash: hash, createdAt: new Date().toISOString(), source: 'env' };
+  }
+  const password = String(process.env.OWNER_PASSWORD || '');
+  if (password.length >= 8) {
+    return { passwordHash: hashPassword(password), createdAt: new Date().toISOString(), source: 'env' };
+  }
+  return null;
+}
+
 function blankState() {
   return {
     version: 1,
@@ -91,6 +110,13 @@ export function ensureSecrets() {
   if (!s.panelToken) {
     s.panelToken = crypto.randomBytes(12).toString('base64url');
     changed = true;
+  }
+  if (!s.owner) {
+    const owner = ownerFromEnv();
+    if (owner) {
+      s.owner = owner;
+      changed = true;
+    }
   }
   if (changed) save();
   return s;

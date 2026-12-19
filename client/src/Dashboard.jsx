@@ -39,6 +39,29 @@ function AuthGate({ mode, onDone }) {
     }
   }
 
+  async function restoreFromBackup(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setBusy(true);
+    try {
+      const text = await file.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('That file is not valid JSON.');
+      }
+      await api('/api/restore', { method: 'POST', body: parsed });
+      await onDone();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="verify-wrap">
       <form className="verify-card" onSubmit={submit}>
@@ -68,6 +91,23 @@ function AuthGate({ mode, onDone }) {
         <Button type="submit" className="btn-block" disabled={busy || password.length < 8}>
           {busy ? 'Please wait…' : mode === 'setup' ? 'Create dashboard' : 'Log in'}
         </Button>
+        {mode === 'setup' && (
+          <div className="stack-sm">
+            <p className="verify-text muted">
+              Already have a backup? Restore it to recover your original password, verified members, settings and commands.
+            </p>
+            <label className="btn btn-ghost btn-block" style={{ position: 'relative', overflow: 'hidden' }}>
+              {busy ? 'Restoring…' : 'Restore from backup…'}
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={restoreFromBackup}
+                disabled={busy}
+                style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}
+              />
+            </label>
+          </div>
+        )}
       </form>
     </div>
   );
