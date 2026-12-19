@@ -217,7 +217,7 @@ api.put('/config', async (req, res) => {
   const errors = [];
 
   if (typeof body.botToken === 'string') {
-    const token = body.botToken.trim();
+    const token = body.botToken.trim().replace(/^(Bot|Bearer)\s+/i, '');
     if (!token) {
       cfg.botToken = '';
     } else {

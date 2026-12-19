@@ -67,7 +67,7 @@ async function handleInteraction(interaction) {
 
 export async function connectBot() {
   const cfg = getState().config;
-  const token = (cfg.botToken || '').trim();
+  const token = (cfg.botToken || '').trim().replace(/^(Bot|Bearer)\s+/i, '');
   if (!token) throw new Error('No bot token saved yet. Paste it in Settings first.');
 
   await disconnectBot();
@@ -84,7 +84,8 @@ export async function connectBot() {
   c.on(Events.InteractionCreate, handleInteraction);
 
   try {
-    await c.login(token);
+    // Pass an explicit prefix: Client.login() strips /^(Bot|Bearer)\s*/i, which would otherwise eat a token starting with "bot".
+    await c.login(`Bot ${token}`);
   } catch (err) {
     try {
       await c.destroy();
