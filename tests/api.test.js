@@ -533,11 +533,9 @@ test('connectBot() logs in against the correct versioned Discord REST paths (moc
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(data));
     };
-    if (url.pathname === '/api/v10/users/@me' && req.headers.authorization === 'Bot bot-token-abc') {
-      return json(200, { id: 'app-555', username: 'VerifierBot', discriminator: '0001', bot: true });
-    }
     if (url.pathname === '/api/v10/gateway/bot') {
-      // Stop before dialing a real gateway socket: login must have already passed /users/@me by now.
+      if (req.headers.authorization !== 'Bot bot-token-abc') return json(401, { message: '401: Unauthorized', code: 0 });
+      // Stop before dialing a real gateway socket: reaching this route proves login built the right URL.
       return json(400, { message: 'gateway disabled for test', code: 0 });
     }
     return json(404, { message: `no route ${req.method} ${url.pathname}` });
@@ -548,10 +546,11 @@ test('connectBot() logs in against the correct versioned Discord REST paths (moc
     const { connectBot, disconnectBot } = await import('../server/bot.js');
     const err = await connectBot().then(() => null, (e) => e);
     assert.ok(err, 'connectBot should reject when the gateway is unavailable');
+    assert.match(err.message, /gateway disabled for test/);
     assert.ok(!/404/.test(err.message), `login must not hit a doubled /v10 path: ${err.message}`);
     assert.ok(
-      seen.some((r) => r.path === '/api/v10/users/@me' && r.auth === 'Bot bot-token-abc'),
-      `login must request /api/v10/users/@me, saw: ${JSON.stringify(seen)}`,
+      seen.some((r) => r.path === '/api/v10/gateway/bot' && r.auth === 'Bot bot-token-abc'),
+      `login must request /api/v10/gateway/bot with the bot token, saw: ${JSON.stringify(seen)}`,
     );
     assert.ok(!seen.some((r) => r.path.includes('/v10/v10/')), 'no doubled /v10 path may be requested');
     await disconnectBot();
